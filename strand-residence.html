@@ -99,6 +99,10 @@
 
   .tabel-kaart{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
   table{width:100%;border-collapse:collapse}
+  th.sorteer{cursor:pointer;user-select:none}
+  th.sorteer:hover{color:var(--ink)}
+  th.sorteer.aan::after{content:' ↓'}
+  th.sorteer.aan.op::after{content:' ↑'}
   th{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--surface-2);white-space:nowrap}
   td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:top}
   tr:last-child td{border-bottom:0}
@@ -107,6 +111,7 @@
   tbody tr.open{background:var(--accent-soft)}
   .naam{font-weight:600}
   .klein{font-size:13px;color:var(--muted)}
+  .alleen-mobiel{display:none}
   .tel{white-space:nowrap}
   .tel a{text-decoration:none;border-bottom:1px dotted var(--faint)}
   .label{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--kiezel);color:var(--ink);white-space:nowrap}
@@ -185,6 +190,7 @@
     tbody tr:last-child{border-bottom:0}
     td{border:0;padding:2px 0}
     td.verberg-mobiel{display:none}
+    .alleen-mobiel{display:inline}
     .raster,.rij2,.rij3{grid-template-columns:minmax(0,1fr)}
     .paneel-romp{padding:14px 16px 40px}
   }
@@ -244,12 +250,18 @@
         <option value="recraparcs">Recraparcs</option>
         <option value="sheet">Sheet ontwikkelaar</option>
       </select>
+      <select id="sorteer" aria-label="Sorteren">
+        <option value="bijgewerkt">Laatst bijgewerkt</option>
+        <option value="aangemaakt">Nieuwste aanvraag eerst</option>
+        <option value="aangemaakt_oud">Oudste aanvraag eerst</option>
+        <option value="activiteit">Eerstvolgende activiteit</option>
+      </select>
       <label class="vink"><input type="checkbox" id="zonderTaak" /> Zonder volgende activiteit</label>
       <span class="aantal" id="aantal"></span>
     </div>
     <div class="tabel-kaart">
       <table>
-        <thead><tr><th>Contact</th><th>Telefoon</th><th>Fase</th><th>Volgende activiteit</th><th>Bijgewerkt</th></tr></thead>
+        <thead><tr><th>Contact</th><th>Telefoon</th><th>Fase</th><th class="sorteer" data-sort="activiteit">Volgende activiteit</th><th class="sorteer" data-sort="aangemaakt">Aangemaakt</th><th class="sorteer" data-sort="bijgewerkt">Bijgewerkt</th></tr></thead>
         <tbody id="rijen"></tbody>
       </table>
       <div class="leeg" id="leeg" hidden>Geen deals gevonden.</div>
@@ -358,6 +370,12 @@ function datumNL(d, metJaar = true) {
   if (!d) return '';
   const x = new Date(String(d).length === 10 ? d + 'T12:00:00' : d);
   return x.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', ...(metJaar ? { year: 'numeric' } : {}) });
+}
+function datumTijdNL(d) {
+  if (!d) return '';
+  const x = new Date(d);
+  return x.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' +
+         x.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
 }
 function relatief(d) {
   if (!d) return '';
@@ -505,8 +523,32 @@ function adLink(d, tekst = 'Bekijk advertentie') {
   return el('a', { href: d.advertentie_link, target: '_blank', rel: 'noopener', text: tekst, onclick: (e) => e.stopPropagation() });
 }
 
+// Sorteren op aanmaak, laatste wijziging of eerstvolgende activiteit.
+const tijdVan = (v) => (v ? new Date(v).getTime() : NaN);
+function sorteer(lijst) {
+  const s = $('sorteer').value;
+  const nul = (x, leegLaatst = true) => (Number.isNaN(x) ? (leegLaatst ? Infinity : -Infinity) : x);
+  const sleutel = {
+    bijgewerkt: (d) => -nul(tijdVan(d.update_time), false),
+    aangemaakt: (d) => -nul(tijdVan(d.add_time), false),
+    aangemaakt_oud: (d) => nul(tijdVan(d.add_time)),
+    activiteit: (d) => nul(d.volgende_datum ? tijdVan(naarLokaal(d.volgende_datum, d.volgende_tijd).datum + 'T' + (naarLokaal(d.volgende_datum, d.volgende_tijd).tijd || '23:59')) : NaN),
+  }[s] || ((d) => 0);
+  for (const th of document.querySelectorAll('th.sorteer')) {
+    const aan = th.dataset.sort === s || (th.dataset.sort === 'aangemaakt' && s === 'aangemaakt_oud');
+    th.classList.toggle('aan', aan);
+    th.classList.toggle('op', aan && (s === 'aangemaakt_oud' || s === 'activiteit'));
+  }
+  return lijst.map((d) => [sleutel(d), d]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+}
+for (const th of document.querySelectorAll('th.sorteer')) th.addEventListener('click', () => {
+  const k = th.dataset.sort, nu = $('sorteer').value;
+  $('sorteer').value = k === 'aangemaakt' && nu === 'aangemaakt' ? 'aangemaakt_oud' : k;
+  tekenRijen();
+});
+
 function tekenRijen() {
-  const lijst = gefilterd();
+  const lijst = sorteer(gefilterd());
   $('aantal').textContent = lijst.length + (lijst.length === 1 ? ' deal' : ' deals');
   const tb = $('rijen'); tb.replaceChildren();
   $('leeg').hidden = lijst.length > 0;
@@ -522,10 +564,11 @@ function tekenRijen() {
       el('td', { class: 'tel' }, tel),
       el('td', {}, fase),
       el('td', {}, volgendeCel(d)),
-      el('td', { class: 'klein verberg-mobiel', text: relatief(d.update_time) })));
+      el('td', { class: 'klein', title: 'Aangemaakt' }, el('span', { class: 'alleen-mobiel', text: 'Aangemaakt ' }), datumTijdNL(d.add_time)),
+      el('td', { class: 'klein verberg-mobiel', text: relatief(d.update_time), title: datumTijdNL(d.update_time) })));
   }
 }
-for (const id of ['zoek', 'statusFilter', 'taalFilter', 'bronFilter', 'zonderTaak']) $(id).addEventListener('input', () => { tekenFasen(); tekenRijen(); });
+for (const id of ['zoek', 'statusFilter', 'taalFilter', 'bronFilter', 'sorteer', 'zonderTaak']) $(id).addEventListener('input', () => { tekenFasen(); tekenRijen(); });
 
 // ── Detailpaneel ──
 function sluitPaneel() {
@@ -566,7 +609,7 @@ function tekenDetail() {
   const mag = S.meta.gebruiker.mag_bewerken;
   $('dTitel').textContent = p?.naam || d.title;
   $('dKopFase').textContent = d.status === 'open' ? stadiumNaam(d.stage_id) : STATUS[d.status];
-  $('dKopSub').textContent = [d.title !== p?.naam ? d.title : null, 'Eigenaar: ' + (gebruikerNaam(d.owner_id) || 'onbekend'), 'Binnen ' + datumNL(d.add_time)].filter(Boolean).join(' · ');
+  $('dKopSub').textContent = [d.title !== p?.naam ? d.title : null, 'Eigenaar: ' + (gebruikerNaam(d.owner_id) || 'onbekend'), 'Aangemaakt ' + datumTijdNL(d.add_time)].filter(Boolean).join(' · ');
   const romp = $('paneelRomp'); romp.replaceChildren(
     blokBron(S.detail.bron), blokContact(p, mag), mag ? blokGebeld(d) : null, blokNotities(d, notities, mag), blokActiviteiten(d, activiteiten, mag), blokDeal(d, mag));
 }
