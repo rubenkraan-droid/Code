@@ -153,6 +153,9 @@
   .contactregel{display:flex;gap:8px;margin-bottom:8px}
   .contactregel input{flex:1}
   .contactregel select{width:112px;flex:0 0 auto}
+  .bron{display:inline-block;margin-left:7px;font-size:10px;font-weight:700;letter-spacing:.03em;padding:1px 6px;border-radius:4px;vertical-align:2px;white-space:nowrap}
+  .bron.recraparcs{background:var(--ok-soft);color:var(--ok)}
+  .bron.sheet{background:var(--kiezel);color:var(--ink)}
   .taal{display:inline-block;margin-left:7px;font-size:10px;font-weight:700;letter-spacing:.06em;padding:1px 5px;border-radius:4px;border:1px solid var(--line-strong);color:var(--muted);vertical-align:2px}
   section.blok.gebeld{border-color:var(--accent);border-width:1.5px}
   .keuzes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
@@ -234,6 +237,11 @@
         <option value="de">Duits</option>
         <option value="nl">Nederlands</option>
         <option value="onbekend">Taal onbekend</option>
+      </select>
+      <select id="bronFilter" aria-label="Bron">
+        <option value="">Alle bronnen</option>
+        <option value="recraparcs">Recraparcs</option>
+        <option value="sheet">Sheet ontwikkelaar</option>
       </select>
       <label class="vink"><input type="checkbox" id="zonderTaak" /> Zonder volgende activiteit</label>
       <span class="aantal" id="aantal"></span>
@@ -444,6 +452,8 @@ function gefilterd(metFase = true) {
     if (st && d.status !== st) return false;
     const taal = $('taalFilter').value;
     if (taal && (d.taal || 'onbekend') !== taal) return false;
+    const bron = $('bronFilter').value;
+    if (bron && (d.bron || 'recraparcs') !== bron) return false;
     if (metFase && S.fase != null && Number(d.stage_id) !== S.fase) return false;
     if ($('zonderTaak').checked && d.volgende_datum) return false;
     if (q) {
@@ -476,6 +486,18 @@ function volgendeCel(d) {
     el('div', { class: 'klein', text: [typeNaam(d.volgende_type), d.volgende_onderwerp].filter(Boolean).join(' · ') }));
 }
 
+// Bron: Meta-advertentie, landingspagina of onbekend = Recraparcs; alleen uit de sheet = Sheet ontwikkelaar.
+const BRON = { recraparcs: 'Recraparcs', sheet: 'Sheet ontwikkelaar' };
+function bronLabel(d) {
+  const b = d?.bron || 'recraparcs';
+  return el('span', { class: 'bron ' + b, text: BRON[b], title: bronDetail(d) || BRON[b] });
+}
+function bronDetail(d) {
+  if (!d) return '';
+  if ((d.bron || 'recraparcs') === 'sheet') return d.sheet_herkomst ? 'Herkomst: ' + d.sheet_herkomst : '';
+  return d.advertentie ? 'Advertentie: ' + d.advertentie : '';
+}
+
 function tekenRijen() {
   const lijst = gefilterd();
   $('aantal').textContent = lijst.length + (lijst.length === 1 ? ' deal' : ' deals');
@@ -487,15 +509,16 @@ function tekenRijen() {
                                      : el('span', { class: 'label ' + d.status, text: STATUS[d.status] });
     tb.append(el('tr', { class: S.openDeal === Number(d.deal_id) ? 'open' : '', onclick: () => openDeal(Number(d.deal_id)), tabindex: '0',
                          onkeydown: (e) => { if (e.key === 'Enter') openDeal(Number(d.deal_id)); } },
-      el('td', {}, el('div', { class: 'naam' }, d.persoon || d.title || 'Zonder naam', d.taal ? el('span', { class: 'taal', text: d.taal.toUpperCase(), title: d.taal === 'de' ? 'Duits' : 'Nederlands' }) : null),
-        el('div', { class: 'klein', text: d.email || '' })),
+      el('td', {}, el('div', { class: 'naam' }, d.persoon || d.title || 'Zonder naam', d.taal ? el('span', { class: 'taal', text: d.taal.toUpperCase(), title: d.taal === 'de' ? 'Duits' : 'Nederlands' }) : null, bronLabel(d)),
+        el('div', { class: 'klein', text: d.email || '' }),
+        bronDetail(d) ? el('div', { class: 'klein', text: bronDetail(d) }) : null),
       el('td', { class: 'tel' }, tel),
       el('td', {}, fase),
       el('td', {}, volgendeCel(d)),
       el('td', { class: 'klein verberg-mobiel', text: relatief(d.update_time) })));
   }
 }
-for (const id of ['zoek', 'statusFilter', 'taalFilter', 'zonderTaak']) $(id).addEventListener('input', () => { tekenFasen(); tekenRijen(); });
+for (const id of ['zoek', 'statusFilter', 'taalFilter', 'bronFilter', 'zonderTaak']) $(id).addEventListener('input', () => { tekenFasen(); tekenRijen(); });
 
 // ── Detailpaneel ──
 function sluitPaneel() {
@@ -538,7 +561,17 @@ function tekenDetail() {
   $('dKopFase').textContent = d.status === 'open' ? stadiumNaam(d.stage_id) : STATUS[d.status];
   $('dKopSub').textContent = [d.title !== p?.naam ? d.title : null, 'Eigenaar: ' + (gebruikerNaam(d.owner_id) || 'onbekend'), 'Binnen ' + datumNL(d.add_time)].filter(Boolean).join(' · ');
   const romp = $('paneelRomp'); romp.replaceChildren(
-    blokContact(p, mag), mag ? blokGebeld(d) : null, blokNotities(d, notities, mag), blokActiviteiten(d, activiteiten, mag), blokDeal(d, mag));
+    blokBron(S.detail.bron), blokContact(p, mag), mag ? blokGebeld(d) : null, blokNotities(d, notities, mag), blokActiviteiten(d, activiteiten, mag), blokDeal(d, mag));
+}
+
+function blokBron(b) {
+  const s = el('section', { class: 'blok' }, el('h3', { text: 'Bron' }));
+  const soort = b?.bron || 'recraparcs';
+  const rij = el('div', { class: 'raster' }, gegeven('Bron', bronLabel(b || {})));
+  if (soort === 'sheet') rij.append(gegeven('Herkomst (sheet)', b?.sheet_herkomst || ''));
+  else rij.append(gegeven('Advertentie', b?.advertentie || (b?.sheet_herkomst ? 'Sheet: ' + b.sheet_herkomst : 'Onbekend')));
+  s.append(rij);
+  return s;
 }
 
 function gegeven(label, waarde, heel = false) {
