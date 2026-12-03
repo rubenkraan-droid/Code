@@ -156,6 +156,7 @@
   .bron{display:inline-block;margin-left:7px;font-size:10px;font-weight:700;letter-spacing:.03em;padding:1px 6px;border-radius:4px;vertical-align:2px;white-space:nowrap}
   .bron.recraparcs{background:var(--ok-soft);color:var(--ok)}
   .bron.sheet{background:var(--kiezel);color:var(--ink)}
+  .ad-beeld{display:block;max-width:220px;max-height:260px;border-radius:8px;border:1px solid var(--line-strong);margin-top:4px;object-fit:cover}
   .taal{display:inline-block;margin-left:7px;font-size:10px;font-weight:700;letter-spacing:.06em;padding:1px 5px;border-radius:4px;border:1px solid var(--line-strong);color:var(--muted);vertical-align:2px}
   section.blok.gebeld{border-color:var(--accent);border-width:1.5px}
   .keuzes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
@@ -498,6 +499,12 @@ function bronDetail(d) {
   return d.advertentie ? 'Advertentie: ' + d.advertentie : '';
 }
 
+// Deelbare Meta-preview van de advertentie (opent zonder inloggen).
+function adLink(d, tekst = 'Bekijk advertentie') {
+  if (!d?.advertentie_link || !/^https:\/\//.test(d.advertentie_link)) return null;
+  return el('a', { href: d.advertentie_link, target: '_blank', rel: 'noopener', text: tekst, onclick: (e) => e.stopPropagation() });
+}
+
 function tekenRijen() {
   const lijst = gefilterd();
   $('aantal').textContent = lijst.length + (lijst.length === 1 ? ' deal' : ' deals');
@@ -511,7 +518,7 @@ function tekenRijen() {
                          onkeydown: (e) => { if (e.key === 'Enter') openDeal(Number(d.deal_id)); } },
       el('td', {}, el('div', { class: 'naam' }, d.persoon || d.title || 'Zonder naam', d.taal ? el('span', { class: 'taal', text: d.taal.toUpperCase(), title: d.taal === 'de' ? 'Duits' : 'Nederlands' }) : null, bronLabel(d)),
         el('div', { class: 'klein', text: d.email || '' }),
-        bronDetail(d) ? el('div', { class: 'klein', text: bronDetail(d) }) : null),
+        bronDetail(d) ? el('div', { class: 'klein' }, bronDetail(d), d.advertentie_link ? ' · ' : null, adLink(d)) : null),
       el('td', { class: 'tel' }, tel),
       el('td', {}, fase),
       el('td', {}, volgendeCel(d)),
@@ -569,8 +576,14 @@ function blokBron(b) {
   const soort = b?.bron || 'recraparcs';
   const rij = el('div', { class: 'raster' }, gegeven('Bron', bronLabel(b || {})));
   if (soort === 'sheet') rij.append(gegeven('Herkomst (sheet)', b?.sheet_herkomst || ''));
-  else rij.append(gegeven('Advertentie', b?.advertentie || (b?.sheet_herkomst ? 'Sheet: ' + b.sheet_herkomst : 'Onbekend')));
+  else rij.append(gegeven('Advertentie', b?.advertentie
+    ? el('div', {}, el('div', { text: b.advertentie }), adLink(b, 'Bekijk advertentie ↗'))
+    : (b?.sheet_herkomst ? 'Sheet: ' + b.sheet_herkomst : 'Onbekend')));
   s.append(rij);
+  if (b?.advertentie_beeld && /^https:\/\//.test(b.advertentie_beeld)) {
+    const img = el('img', { src: b.advertentie_beeld, alt: 'Advertentie ' + (b.advertentie || ''), loading: 'lazy', class: 'ad-beeld' });
+    s.append(b.advertentie_link ? el('a', { href: b.advertentie_link, target: '_blank', rel: 'noopener' }, img) : img);
+  }
   return s;
 }
 
