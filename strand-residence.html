@@ -536,7 +536,9 @@ function sorteer(lijst) {
     aangemaakt: (d) => -nul(tijdVan(d.add_time), false),
     aangemaakt_oud: (d) => nul(tijdVan(d.add_time)),
     // Nieuwe leads (nog geen afgeronde activiteit) bovenaan, nieuwste eerst; daarna wie het langst geen contact had.
-    contact: (d) => (d.laatste_contact ? nul(tijdVan(d.laatste_contact)) : -4e12 - nul(tijdVan(d.add_time), false)),
+    // Afspraak gepland (er staat al een afspraak) helemaal onderaan, onderling in dezelfde volgorde.
+    contact: (d) => (stadiumNaam(d.stage_id) === 'Afspraak gepland' ? 1e13 : 0)
+      + (d.laatste_contact ? nul(tijdVan(d.laatste_contact)) : -4e12 - nul(tijdVan(d.add_time), false)),
     activiteit: (d) => nul(d.volgende_datum ? tijdVan(naarLokaal(d.volgende_datum, d.volgende_tijd).datum + 'T' + (naarLokaal(d.volgende_datum, d.volgende_tijd).tijd || '23:59')) : NaN),
   }[s] || ((d) => 0);
   for (const th of document.querySelectorAll('th.sorteer')) {
