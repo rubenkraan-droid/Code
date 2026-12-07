@@ -255,6 +255,7 @@
         <option value="bijgewerkt">Laatst bijgewerkt</option>
         <option value="aangemaakt_oud">Oudste aanvraag eerst</option>
         <option value="activiteit">Eerstvolgende activiteit</option>
+        <option value="contact">Nieuw, dan langst geen contact</option>
       </select>
       <label class="vink"><input type="checkbox" id="zonderTaak" /> Zonder volgende activiteit</label>
       <span class="aantal" id="aantal"></span>
@@ -447,6 +448,8 @@ async function start() {
   $('login').hidden = true; $('app').hidden = false;
   $('wie').textContent = S.meta.gebruiker.naam + (S.meta.gebruiker.mag_bewerken ? '' : ' (meekijken)');
   $('taalFilter').value = S.meta.gebruiker.standaard_taal || '';
+  if (S.meta.gebruiker.standaard_sortering) $('sorteer').value = S.meta.gebruiker.standaard_sortering;
+  if (S.meta.gebruiker.standaard_status != null) $('statusFilter').value = S.meta.gebruiker.standaard_status;
   await laadOverzicht();
 }
 
@@ -532,6 +535,8 @@ function sorteer(lijst) {
     bijgewerkt: (d) => -nul(tijdVan(d.update_time), false),
     aangemaakt: (d) => -nul(tijdVan(d.add_time), false),
     aangemaakt_oud: (d) => nul(tijdVan(d.add_time)),
+    // Nieuwe leads (nog geen afgeronde activiteit) bovenaan, nieuwste eerst; daarna wie het langst geen contact had.
+    contact: (d) => (d.laatste_contact ? nul(tijdVan(d.laatste_contact)) : -4e12 - nul(tijdVan(d.add_time), false)),
     activiteit: (d) => nul(d.volgende_datum ? tijdVan(naarLokaal(d.volgende_datum, d.volgende_tijd).datum + 'T' + (naarLokaal(d.volgende_datum, d.volgende_tijd).tijd || '23:59')) : NaN),
   }[s] || ((d) => 0);
   for (const th of document.querySelectorAll('th.sorteer')) {
