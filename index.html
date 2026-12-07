@@ -1373,15 +1373,11 @@ const accent = () => (getComputedStyle(document.documentElement).getPropertyValu
 function setBranding(parkId){
   const p = (typeof PARKS!=="undefined" ? PARKS : []).find(x=>x.id===parkId);
   document.documentElement.style.setProperty('--accent', (p && p.accent_color) || DEFAULT_ACCENT);
-  if(p && p.logo_url){
-    $("parkLogo").src = p.logo_url;
-    $("parkLogo").alt = p.name;
-    $("parkLogo").classList.remove("hidden");
-    setFavicon(p.favicon_url || p.logo_url);
-  } else {
-    $("parkLogo").classList.add("hidden");
-    setFavicon(DEFAULT_FAVICON);
-  }
+  // Branding is altijd Recraparcs: geen park-specifiek logo (bv. Wielsche Dreef) meer,
+  // vaste Recraparcs-favicon. De topbar toont al de Recraparcs-merknaam.
+  $("parkLogo").classList.add("hidden");
+  $("parkLogo").removeAttribute("src");
+  setFavicon(DEFAULT_FAVICON);
 }
 const dt = d => new Date(d).toLocaleDateString("nl-NL",{day:"2-digit",month:"short",year:"2-digit"});
 let PARKS = [], AGENTS = [];
