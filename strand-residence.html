@@ -793,7 +793,7 @@ function blokActiviteiten(d, acts, mag) {
         el('div', { class: 'act-titel', text: a.subject || typeNaam(a.type) }),
         el('div', { class: 'klein' },
           el('span', { class: cls, text: vd ? datumNL(vd) + (lok.tijd ? ' ' + lok.tijd : '') : 'Geen datum' }),
-          ' · ' + typeNaam(a.type) + (a.owner_id ? ' · ' + gebruikerNaam(a.owner_id) : '')),
+          ' · ' + typeNaam(a.type)),
         notitie ? el('div', { class: 'act-notitie', text: notitie }) : null)));
   }
   s.append(formBox, lijst, el('div', { style: 'height:10px' }));
