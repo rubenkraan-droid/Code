@@ -3261,7 +3261,7 @@ async function renderAds(){
   const r = periodRange();
   const rPrevAd = vorigePeriode(r);
   const rijpA = isUitgerijpt(), rVolA = volRange(r);
-  const [k, daily, ov, mnd, unlinked, dsAds, kPrev, geplandAd, icpRows, kVolA, ovVolA] = await Promise.all([
+  const [k, daily, ov, mnd, unlinked, dsAds, kPrev, geplandAd, icpRows, kVolA, ovVolA, ovLife] = await Promise.all([
     rpc("ad_kpis",  { ...r, p_park_id: pp }).then(x=>x?.[0]||{}),
     rpc("ad_daily", { ...r, p_park_id: pp }),
     rpc("ad_overview", { ...r, p_park_id: pp }),
@@ -3273,6 +3273,8 @@ async function renderAds(){
     rpc("ad_icp_map", { p_park_id: pp }).catch(()=>[]),
     rijpA ? rpc("ad_kpis", { ...rVolA, p_park_id: pp }).then(x=>x?.[0]||{}) : Promise.resolve(null),
     rijpA ? rpc("ad_overview", { ...rVolA, p_park_id: pp }).catch(()=>[]) : Promise.resolve(null),
+    // lifetime per-ad cijfers (hele looptijd, los van de periodefilter) — voedt de Advies-kolom
+    rpc("ad_overview", { p_from:"2020-01-01", p_to:"2099-12-31", p_park_id: pp }).catch(()=>[]),
   ]);
   ICP_BY_CODE = Object.fromEntries((icpRows||[]).map(x=>[x.code, x.icp]));
   // Uitgerijpt: verkopen + omzet (en dus ROAS) tellen t/m vandaag; uitgaven/leads/afspraken blijven rijp-begrensd
@@ -3318,6 +3320,11 @@ async function renderAds(){
   // hoort niet in de advertentietabellen; die leads staan onder "Niet gekoppeld" in de kanalen-tabel.
   ADROWS = (ov || []).filter(a => String(a.advertentie||"").trim().toLowerCase() !== "meta (facebook/instagram)");
   ADROWS.forEach(a => a.icp = ICP_BY_CODE[a.code] || null);
+  // lifetime-cijfers per advertentie (hele looptijd) koppelen op code → voor de Advies-kolom.
+  // Zo oordeelt het advies op totale uitgaven/afspraken, niet op wat de periodefilter toont.
+  const _lifeMap = Object.fromEntries((ovLife||[]).map(a=>[a.code, a]));
+  ADROWS.forEach(a=>{ const v=_lifeMap[a.code];
+    a._life = v ? { spend:Number(v.spend)||0, leads:Number(v.leads)||0, afspraken:Number(v.afspraken)||0 } : null; });
   if(rijpA && ovVolA){
     const vm = Object.fromEntries((ovVolA||[]).map(a=>[a.code, a]));
     ADROWS.forEach(a=>{ const v=vm[a.code]; if(v){
@@ -3542,7 +3549,7 @@ async function renderAdDetail(adId, naam){
 }
 
 const ADCOLS = [
-  ["advertentie","Advertentie"], ["kwaliteit","Kwaliteit"], ["gelanceerd","Gelanceerd"], ["status","Status"], ["spend","Uitgaven"], ["clicks","Clicks"],
+  ["advertentie","Advertentie"], ["advies","Advies"], ["gelanceerd","Gelanceerd"], ["status","Status"], ["spend","Uitgaven"], ["clicks","Clicks"],
   ["cpc","CPC"], ["leads","Leads"], ["cpl","CPL"], ["afspraken","Afspraken"], ["cpa","CPA"], ["conv_pct","Conv. %"], ["clos_pct","Closing %"],
   ["ongekwalificeerd_pct","Ongekwalificeerd %"], ["sales","Sales"], ["omzet","Omzet"], ["kost_per_sale","Kosten/sale"], ["roas","ROAS"], ["kanaal","Kanaal"], ["awareness_stage","Fase"], ["icp","ICP"],
 ];
@@ -3642,10 +3649,48 @@ function kwaliteitVanAd(a, bm){
     + (bm.conv!=null?` (park ${Math.round(bm.conv)}%)`:"") + `. Ongekwalificeerd ${Math.round(+a.ongekwalificeerd_pct||0)}%.`;
   return { label, kleur, score, uitleg };
 }
+// ---- automatisch actie-advies per advertentie (WD-regels: oordeel op kosten per afspraak) ----
+// Zelfde logica als het adset-advies: wachten tot €1500 spend, daarna oordelen op kosten per
+// afspraak (NIET op kosten per lead). Opschalen pas vanaf 2 afspraken (<€600 p/afspraak),
+// €600-900 = aanhouden, €900 of meer = uitzetten. 1 afspraak = nog aanhouden; boven de grens
+// zonder afspraak = uitzetten. Alleen actieve advertenties krijgen een advies.
+const ADVIES_SPEND_FLOOR = 1500, ADVIES_CPA_OP = 600, ADVIES_CPA_UIT = 900;
+const ADVIES_RANK = { Opschalen:3, Aanhouden:2, Uitzetten:1 };
+const ADVIES_KLEUR = { Opschalen:"#2C5F52", Aanhouden:"#4B7A3E", Uitzetten:"#B5432E" };
+function adviesVanAd(a){
+  if(a.status !== "active")
+    return { label:"—", kleur:"", uitleg:"Alleen actieve advertenties krijgen een advies.", rank:null };
+  // Oordeel op de hele looptijd (a._life), niet op de periodefilter — anders zou "Vandaag"
+  // elke advertentie onder de €1500-grens laten vallen. Terugval op de eigen velden als
+  // de lifetime-cijfers (nog) ontbreken.
+  const L = a._life || { spend:+a.spend||0, leads:+a.leads||0, afspraken:+a.afspraken||0 };
+  const spend=+L.spend||0, leads=+L.leads||0, afspr=+L.afspraken||0;
+  const cpa = afspr>0 ? spend/afspr : null;
+  let key, uitleg;
+  if(spend < ADVIES_SPEND_FLOOR){
+    key = "Aanhouden";
+    uitleg = `Pas €${Math.round(spend)} uitgegeven (onder de €1500-grens) — te vroeg om op te oordelen. Laten draaien.`;
+  } else if(afspr === 0){
+    key = "Uitzetten";
+    uitleg = `€${Math.round(spend)} uitgegeven, geen enkele afspraak uit ${leads} leads. Uitzetten.`;
+  } else if(afspr === 1){
+    key = "Aanhouden";
+    uitleg = `€${Math.round(spend)} uitgegeven, 1 afspraak (€${Math.round(cpa)} p/afspraak). Te weinig om op te oordelen — nog even aanhouden.`;
+  } else if(cpa < ADVIES_CPA_OP){
+    key = "Opschalen";
+    uitleg = `€${Math.round(cpa)} per afspraak (${afspr} afspraken) — onder €600. Opschalen.`;
+  } else if(cpa < ADVIES_CPA_UIT){
+    key = "Aanhouden";
+    uitleg = `€${Math.round(cpa)} per afspraak (${afspr} afspraken) — tussen €600 en €900. Aanhouden.`;
+  } else {
+    key = "Uitzetten";
+    uitleg = `€${Math.round(cpa)} per afspraak (${afspr} afspraken) — €900 of meer. Uitzetten.`;
+  }
+  return { label:key, kleur:ADVIES_KLEUR[key], uitleg, rank:ADVIES_RANK[key] };
+}
 function drawAdTable(){
   const s = ADSORT;
-  const _kwBm = kwalBenchmarks(ADROWS);              // parkbenchmarks over álle ads (niet de gefilterde)
-  ADROWS.forEach(a => a._kwal = kwaliteitVanAd(a, _kwBm));
+  ADROWS.forEach(a => a._advies = adviesVanAd(a));
   const rows = ADROWS
     .filter(a => ADFASE==="all" || (ADFASE==="none" ? !a.awareness_stage : a.awareness_stage===ADFASE))
     .filter(a => ADSTATUS==="all" || a.status===ADSTATUS)
@@ -3653,7 +3698,7 @@ function drawAdTable(){
     .sort((a,b)=>{
       const val = r => {
         if(s.key==="awareness_stage") return faseSortVal(r);
-        if(s.key==="kwaliteit") return (r._kwal && r._kwal.score!=null) ? r._kwal.score : null;
+        if(s.key==="advies") return (r._advies && r._advies.rank!=null) ? r._advies.rank : null;
         if(s.key==="conv_pct") return convPct(r);
         if(s.key==="clos_pct") return closPct(r);
         return r[s.key];
@@ -3679,9 +3724,9 @@ function drawAdTable(){
         ? ` <span class="info" tabindex="0" onclick="event.stopPropagation()">i<span class="tip">Conversie van lead naar afspraak (afspraken ÷ leads). Dé kwaliteitsmaat naast de prijs per lead: een goedkope lead die nooit een afspraak wordt, is alsnog duur.</span></span>`
         : key==='clos_pct'
         ? ` <span class="info" tabindex="0" onclick="event.stopPropagation()">i<span class="tip">Closing van afspraak naar sale (sales ÷ afspraken). Laat zien hoe goed de afspraken uit deze advertentie ook echt tot een verkoop leiden.</span></span>`
-        : key==='kwaliteit'
-        ? ` <span class="info" tabindex="0" onclick="event.stopPropagation()">i<span class="tip">Automatisch kwaliteitsoordeel per advertentie, relatief binnen dit park. Zwaarst weegt de kostenefficiëntie (liefst kost per sale, anders kost per afspraak), daarna de leadkwaliteit: conversie lead→afspraak plus het aandeel ongekwalificeerde leads (Wilson-ondergrens tegen kleine aantallen). Onder 5 leads geen oordeel. Beweeg over een label voor de onderbouwing.</span></span>` : "";
-      const tl = (key==='advertentie'||key==='kwaliteit'||key==='gelanceerd'||key==='status'||key==='awareness_stage'||key==='icp'||key==='kanaal') ? 'tl' : '';
+        : key==='advies'
+        ? ` <span class="info" tabindex="0" onclick="event.stopPropagation()">i<span class="tip">Automatisch actie-advies per advertentie op basis van de WD-regels, en oordeelt op kosten per afspraak (niet op kosten per lead). Onder €1500 uitgaven: aanhouden (te vroeg om op te oordelen). Daarboven: geen afspraken = uitzetten; 1 afspraak = aanhouden; vanaf 2 afspraken onder €600 per afspraak = opschalen, €600–900 = aanhouden, €900 of meer = uitzetten. Alleen actieve advertenties krijgen een advies. Beweeg over een label voor de onderbouwing.</span></span>` : "";
+      const tl = (key==='advertentie'||key==='advies'||key==='gelanceerd'||key==='status'||key==='awareness_stage'||key==='icp'||key==='kanaal') ? 'tl' : '';
       return `<th data-key="${key}" class="${tl}" style="cursor:pointer;user-select:none">${label}${arrow}${info}</th>`;
     }).join("")}</tr></thead>
      <tbody>${(()=>{ const ctx = ongekStats(); return rows.map(a=>{
@@ -3707,9 +3752,9 @@ function drawAdTable(){
            <span class="ad-naam-txt" title="${escAttr(a.advertentie)}">${esc(a.advertentie)}</span>${icon}${kill}
            ${a.preview_link?`<a class="ad-prev-link" href="${escAttr(a.preview_link)}" target="_blank" rel="noopener" title="Advertentie bekijken op Facebook" onclick="event.stopPropagation()">↗</a>`:""}
          </div></td>
-         <td class="tl">${a._kwal && a._kwal.score!=null
-             ? `<span title="${escAttr(a._kwal.uitleg)}" style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:600;font-size:12px;color:#fff;background:${a._kwal.kleur};white-space:nowrap">${a._kwal.label}</span>`
-             : `<span style="color:var(--faint)" title="${escAttr(a._kwal ? a._kwal.uitleg : '')}">—</span>`}</td>
+         <td class="tl">${a._advies && a._advies.rank!=null
+             ? `<span title="${escAttr(a._advies.uitleg)}" style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:600;font-size:12px;color:#fff;background:${a._advies.kleur};white-space:nowrap">${a._advies.label}</span>`
+             : `<span style="color:var(--faint)" title="${escAttr(a._advies ? a._advies.uitleg : '')}">—</span>`}</td>
          <td class="tl" style="white-space:nowrap;color:var(--muted)">${fmtLaunch(a.gelanceerd)}</td>
          <td style="text-align:left"><span class="badge ${st[1]}">${st[0]}</span></td>
          <td style="font-weight:600">${eur(a.spend)}</td><td>${a.clicks}</td>
