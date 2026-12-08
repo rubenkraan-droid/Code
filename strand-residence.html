@@ -72,6 +72,8 @@
   .knop.licht:hover{background:var(--surface-2);opacity:1}
   .knop.klein{padding:5px 10px;font-size:13px;border-radius:8px}
   .knop.vol{width:100%}
+  .telregel{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .knop.wa{color:#1f9e55;border-color:#1f9e55;text-decoration:none}
   .melding{border-radius:9px;padding:9px 12px;font-size:14px;margin:0 0 14px}
   .melding.fout{background:var(--err-soft);color:var(--err)}
   .melding.ok{background:var(--ok-soft);color:var(--ok)}
@@ -642,6 +644,27 @@ function gegeven(label, waarde, heel = false) {
 }
 
 // Contact
+// WhatsApp-knop: opent WhatsApp met het standaardbericht na een gemiste belpoging.
+// Duits voor nummers uit DE/AT/CH, anders Nederlands. Achternaam uit Pipedrive, anders het laatste woord van de naam.
+const WA_TEKST = {
+  de: (n) => `Guten Tag Herr/Frau ${n},\n\nmein Name ist Marco van der Kraan von Strand Residence in Bergen aan Zee. Ich habe soeben versucht, Sie telefonisch zu erreichen, leider ohne Erfolg.\n\nIch würde Ihnen gerne persönlich mehr über das Projekt erzählen und Ihre Fragen beantworten. Wann passt es Ihnen am besten, dass ich Sie anrufe? Gerne können Sie mir auch einfach hier antworten.\n\nMit freundlichen Grüßen\nMarco van der Kraan\nStrand Residence`,
+  nl: (n) => `Goedendag meneer/mevrouw ${n},\n\nMijn naam is Marco van der Kraan van Strand Residence in Bergen aan Zee. Ik heb zojuist geprobeerd u telefonisch te bereiken, helaas zonder succes.\n\nIk vertel u graag persoonlijk meer over het project en beantwoord uw vragen. Wanneer komt het u het beste uit dat ik u bel? U kunt ook gewoon hier antwoorden.\n\nMet vriendelijke groet\nMarco van der Kraan\nStrand Residence`,
+};
+function waNummer(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  else if (d.startsWith('0')) d = '31' + d.slice(1);
+  return d.length >= 10 ? d : '';
+}
+function waKnop(telefoon, p) {
+  const nr = waNummer(telefoon);
+  if (!nr) return null;
+  const achternaam = (p.achternaam || String(p.naam || '').trim().split(/\s+/).slice(1).join(' ') || p.naam || '').trim();
+  const taal = /^(49|43|41)/.test(nr) ? 'de' : 'nl';
+  return el('a', { class: 'knop licht klein wa', href: 'https://wa.me/' + nr + '?text=' + encodeURIComponent(WA_TEKST[taal](achternaam)),
+                   target: '_blank', rel: 'noopener', text: 'WhatsApp', title: 'WhatsApp-bericht na gemiste belpoging' });
+}
+
 function blokContact(p, mag) {
   const s = el('section', { class: 'blok' });
   const kop = el('h3', { text: 'Contact' });
@@ -652,7 +675,9 @@ function blokContact(p, mag) {
     if (mag) kop.append(el('button', { class: 'knop licht klein', type: 'button', text: 'Bewerken', onclick: bewerk }));
     s.append(el('div', { class: 'raster' },
       gegeven('Naam', p.naam, true),
-      gegeven('Telefoon', p.telefoons?.length ? el('div', {}, ...p.telefoons.map((t) => el('div', {}, el('a', { href: 'tel:' + t.value.replace(/[^+0-9]/g, ''), text: t.value })))) : null),
+      gegeven('Telefoon', p.telefoons?.length ? el('div', {}, ...p.telefoons.map((t) => el('div', { class: 'telregel' },
+        el('a', { href: 'tel:' + t.value.replace(/[^+0-9]/g, ''), text: t.value }),
+        waKnop(t.value, p)))) : null),
       gegeven('E-mail', p.emails?.length ? el('div', {}, ...p.emails.map((t) => el('div', {}, el('a', { href: 'mailto:' + t.value, text: t.value })))) : null)));
   };
   const bewerk = () => {
