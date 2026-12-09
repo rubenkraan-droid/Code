@@ -3649,12 +3649,12 @@ function kwaliteitVanAd(a, bm){
     + (bm.conv!=null?` (park ${Math.round(bm.conv)}%)`:"") + `. Ongekwalificeerd ${Math.round(+a.ongekwalificeerd_pct||0)}%.`;
   return { label, kleur, score, uitleg };
 }
-// ---- automatisch actie-advies per advertentie (WD-regels: oordeel op kosten per afspraak) ----
-// Zelfde logica als het adset-advies: wachten tot €1500 spend, daarna oordelen op kosten per
-// afspraak (NIET op kosten per lead). Opschalen pas vanaf 2 afspraken (<€600 p/afspraak),
-// €600-900 = aanhouden, €900 of meer = uitzetten. 1 afspraak = nog aanhouden; boven de grens
-// zonder afspraak = uitzetten. Alleen actieve advertenties krijgen een advies.
-const ADVIES_SPEND_FLOOR = 1500, ADVIES_CPA_OP = 600, ADVIES_CPA_UIT = 900;
+// ---- automatisch actie-advies per advertentie (WD-regels: aantal afspraken + kosten per afspraak) ----
+// Wachten tot €1500 spend. Daarna telt het AANTAL afspraken: opschalen vanaf 2 afspraken onder
+// €600 p/afspraak; 3+ afspraken = aanhouden (de adset produceert, kosten bewaken); uitzetten alleen
+// bij echt weinig rendement = ≤2 afspraken én ≥€2700 uitgegeven; tussen €1500 en €2700 met weinig
+// afspraken = nog aanhouden. Oordeelt op afspraken, NIET op kosten per lead. Alleen actieve ads.
+const ADVIES_SPEND_FLOOR = 1500, ADVIES_SPEND_KILL = 2700, ADVIES_CPA_OP = 600;
 const ADVIES_RANK = { Opschalen:3, Aanhouden:2, Uitzetten:1 };
 const ADVIES_KLEUR = { Opschalen:"#2C5F52", Aanhouden:"#4B7A3E", Uitzetten:"#B5432E" };
 function adviesVanAd(a){
@@ -3670,21 +3670,21 @@ function adviesVanAd(a){
   if(spend < ADVIES_SPEND_FLOOR){
     key = "Aanhouden";
     uitleg = `Pas €${Math.round(spend)} uitgegeven (onder de €1500-grens) — te vroeg om op te oordelen. Laten draaien.`;
-  } else if(afspr === 0){
-    key = "Uitzetten";
-    uitleg = `€${Math.round(spend)} uitgegeven, geen enkele afspraak uit ${leads} leads. Uitzetten.`;
-  } else if(afspr === 1){
-    key = "Aanhouden";
-    uitleg = `€${Math.round(spend)} uitgegeven, 1 afspraak (€${Math.round(cpa)} p/afspraak). Te weinig om op te oordelen — nog even aanhouden.`;
-  } else if(cpa < ADVIES_CPA_OP){
+  } else if(afspr >= 2 && cpa < ADVIES_CPA_OP){
     key = "Opschalen";
     uitleg = `€${Math.round(cpa)} per afspraak (${afspr} afspraken) — onder €600. Opschalen.`;
-  } else if(cpa < ADVIES_CPA_UIT){
+  } else if(afspr >= 3){
+    // 3+ afspraken = de adset produceert. Niet uitzetten, hooguit de kosten bewaken.
     key = "Aanhouden";
-    uitleg = `€${Math.round(cpa)} per afspraak (${afspr} afspraken) — tussen €600 en €900. Aanhouden.`;
-  } else {
+    uitleg = `€${Math.round(cpa)} per afspraak (${afspr} afspraken). Levert gewoon afspraken op, dus laten draaien — kosten per afspraak wel in de gaten houden.`;
+  } else if(afspr <= 2 && spend >= ADVIES_SPEND_KILL){
     key = "Uitzetten";
-    uitleg = `€${Math.round(cpa)} per afspraak (${afspr} afspraken) — €900 of meer. Uitzetten.`;
+    uitleg = `€${Math.round(spend)} uitgegeven en maar ${afspr} afspra${afspr===1?"ak":"ken"} uit ${leads} leads. Te weinig rendement voor het budget. Uitzetten.`;
+  } else {
+    key = "Aanhouden";
+    uitleg = afspr === 0
+      ? `€${Math.round(spend)} uitgegeven, nog geen afspraak uit ${leads} leads — maar onder de €2700-grens. Nog even aanhouden.`
+      : `€${Math.round(spend)} uitgegeven, ${afspr} afspra${afspr===1?"ak":"ken"} (€${Math.round(cpa)} p/afspraak) — nog onder de €2700-grens. Nog even aanhouden.`;
   }
   return { label:key, kleur:ADVIES_KLEUR[key], uitleg, rank:ADVIES_RANK[key] };
 }
@@ -3725,7 +3725,7 @@ function drawAdTable(){
         : key==='clos_pct'
         ? ` <span class="info" tabindex="0" onclick="event.stopPropagation()">i<span class="tip">Closing van afspraak naar sale (sales ÷ afspraken). Laat zien hoe goed de afspraken uit deze advertentie ook echt tot een verkoop leiden.</span></span>`
         : key==='advies'
-        ? ` <span class="info" tabindex="0" onclick="event.stopPropagation()">i<span class="tip">Automatisch actie-advies per advertentie op basis van de WD-regels, en oordeelt op kosten per afspraak (niet op kosten per lead). Onder €1500 uitgaven: aanhouden (te vroeg om op te oordelen). Daarboven: geen afspraken = uitzetten; 1 afspraak = aanhouden; vanaf 2 afspraken onder €600 per afspraak = opschalen, €600–900 = aanhouden, €900 of meer = uitzetten. Alleen actieve advertenties krijgen een advies. Beweeg over een label voor de onderbouwing.</span></span>` : "";
+        ? ` <span class="info" tabindex="0" onclick="event.stopPropagation()">i<span class="tip">Automatisch actie-advies per advertentie op basis van de WD-regels, en oordeelt op het aantal afspraken en de kosten per afspraak (niet op kosten per lead). Onder €1500 uitgaven: aanhouden (te vroeg om op te oordelen). Daarboven telt het aantal afspraken: vanaf 2 afspraken onder €600 per afspraak = opschalen; 3 of meer afspraken = aanhouden (de adset produceert, hooguit de kosten bewaken). Uitzetten alleen bij echt weinig rendement: 2 afspraken of minder én €2700 of meer uitgegeven. Tussen €1500 en €2700 met weinig afspraken: nog aanhouden. Alleen actieve advertenties krijgen een advies. Beweeg over een label voor de onderbouwing.</span></span>` : "";
       const tl = (key==='advertentie'||key==='advies'||key==='gelanceerd'||key==='status'||key==='awareness_stage'||key==='icp'||key==='kanaal') ? 'tl' : '';
       return `<th data-key="${key}" class="${tl}" style="cursor:pointer;user-select:none">${label}${arrow}${info}</th>`;
     }).join("")}</tr></thead>
