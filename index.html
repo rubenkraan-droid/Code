@@ -840,6 +840,10 @@
       <span class="info" tabindex="0">i<span class="tip">Gebeld = alle bel-activiteiten (gesprek, geen gehoor, ongelegen). Gesprek = daadwerkelijke gesprekken. Unieke leads = het aantal verschillende leads waarmee gesproken is (dezelfde lead die 2× gebeld is telt hier één keer). Afspraken = het aantal afspraken dat in deze periode is GEBOEKT uit het belwerk, toegeschreven aan de makelaar die &lsquo;m boekte (de laatste beller op of vóór de boekdatum). Elke afspraak telt één keer en blijft bij de periode waarin hij geboekt is; een latere belronde op dezelfde lead levert geen nieuwe telling op. Gesprek &#8594; afspraak % = Afspraken &#247; Unieke leads (closingkracht: van de leads die je sprak). Gebeld &#8594; afspraak % = Afspraken &#247; Gebeld (totale belproductiviteit: afspraken per belpoging, bereikbaarheid inbegrepen). Kies hierboven een park om alle belcijfers en analyses op dat park te scopen.</span></span>
     </div>
     <div id="belParkTabs" class="tabs hidden" style="margin-bottom:14px"></div>
+    <div id="belTotaalSec" style="margin-bottom:22px">
+      <div id="belTotaalCards" class="cards" style="margin-bottom:8px"></div>
+      <p id="belTotaalNote" class="foot" style="margin:0"></p>
+    </div>
     <div class="panel" style="margin-bottom:26px"><table id="callTable"></table></div>
 
     <div id="belAfsprSec" class="hidden" style="margin-bottom:26px">
@@ -4687,6 +4691,28 @@ async function renderBellen(){
       BELPARK = b.dataset.park==="" ? null : Number(b.dataset.park); renderBellen();
     }));
   } else { $("belParkTabs").classList.add("hidden"); }
+  // totaal belletjes op het gekozen park (ALLE belactiviteiten, ook die zonder gekoppelde makelaar).
+  // De makelaar-tabel hieronder telt per makelaar en laat niet-toegewezen belletjes vallen; bij o.a.
+  // Greenerwold hangt een deel van de belletjes aan geen enkele makelaar. Alleen eigenaars zien dit.
+  const isOwnerView = v.role === "owner";
+  if(isOwnerView){
+    const t = (await rpc("call_park_totals", { p_from:r.p_from, p_to:r.p_to, p_park_id:BELPARK }))?.[0] || {};
+    const n = x => (Number(x)||0).toLocaleString("nl-NL");
+    const parkLbl = BELPARK==null ? "alle parken" : (((PARKS||[]).find(p=>p.id===BELPARK)||{}).name || ("park "+BELPARK));
+    $("belTotaalCards").innerHTML =
+      metric("Belletjes (totaal)", n(t.gebeld)) +
+      metric("Gesprekken", n(t.gesprek)) +
+      metric("Geen gehoor", n(t.ggh)) +
+      metric("Unieke leads gesproken", n(t.unieke_leads));
+    const zm = Number(t.zonder_makelaar)||0;
+    $("belTotaalNote").innerHTML = `Totaal over ${esc(parkLbl)} in de gekozen periode, inclusief belletjes die niet aan een makelaar gekoppeld zijn. `
+      + (zm>0
+          ? `Hiervan ${n(zm)} zonder gekoppelde makelaar, die in de makelaar-tabel hieronder niet meetellen.`
+          : `Alle belletjes zijn aan een makelaar gekoppeld.`);
+    $("belTotaalSec").classList.remove("hidden");
+  } else {
+    $("belTotaalSec").classList.add("hidden");
+  }
   // belcijfers (respecteert de periode + gekozen park; park wordt voor Carl backend gescoopt)
   const calls = await rpc("call_overview", { p_from:r.p_from, p_to:r.p_to, p_park_id:BELPARK, p_agent_id:eigenAgent }) || [];
   // standaard sorteren op beste Gesprek -> afspraak %; makelaars zonder gesprekken (null) onderaan
