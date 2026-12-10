@@ -4724,9 +4724,11 @@ async function renderBellen(){
   // standaard sorteren op beste Gesprek -> afspraak %; makelaars zonder gesprekken (null) onderaan
   calls.sort((a,b)=> ((Number(b.gesprek_naar_afspraak_pct)||-1) - (Number(a.gesprek_naar_afspraak_pct)||-1)));
   const agentIdOpNaam = n => (AGENTS.find(a=>a.name===n)||{}).id;
+  // alleen makelaars die zelf bellen: setters (Bardo) en makelaars met 0 belletjes (bv. Willem) weglaten
+  const belRows = calls.filter(c=>{ const a = AGENTS.find(x=>x.name===c.agent); return !(a && a.is_setter) && Number(c.gebeld) > 0; });
   $("callTable").innerHTML =
     `<thead><tr><th>Makelaar</th><th>Gebeld</th><th>Gesprek</th><th>Unieke leads</th><th>Gem. &times;/lead</th><th>Afspraken</th><th>% gesprek van gebeld</th><th>Gesprek &#8594; afspraak %</th><th>Gebeld &#8594; afspraak %</th></tr></thead>
-     <tbody>${calls.map(c=>{
+     <tbody>${belRows.map(c=>{
        const conv = Number(c.unieke_leads)>0 ? (Number(c.afspraken)/Number(c.unieke_leads)*100).toFixed(2) : null;
        const convGebeld = Number(c.gebeld)>0 ? (Number(c.afspraken)/Number(c.gebeld)*100).toFixed(2) : null;
        const aid = agentIdOpNaam(c.agent);
