@@ -837,7 +837,7 @@
 
   <div id="tabBellen" class="hidden">
     <div class="sec">Gebeld · gesprek · afspraken
-      <span class="info" tabindex="0">i<span class="tip">Gebeld = alle bel-activiteiten (gesprek, geen gehoor, ongelegen). Gesprek = daadwerkelijke gesprekken. Unieke leads = het aantal verschillende leads waarmee gesproken is (dezelfde lead die 2× gebeld is telt hier één keer). Afspraken = het aantal afspraken dat in deze periode is GEBOEKT uit het belwerk, toegeschreven aan de makelaar die &lsquo;m boekte (de laatste beller op of vóór de boekdatum). Elke afspraak telt één keer en blijft bij de periode waarin hij geboekt is; een latere belronde op dezelfde lead levert geen nieuwe telling op. Gesprek &#8594; afspraak % = Afspraken &#247; Unieke leads (closingkracht: van de leads die je sprak). Gebeld &#8594; afspraak % = Afspraken &#247; Gebeld (totale belproductiviteit: afspraken per belpoging, bereikbaarheid inbegrepen). Kies hierboven een park om alle belcijfers en analyses op dat park te scopen.</span></span>
+      <span class="info" tabindex="0">i<span class="tip">Gebeld = alle bel-activiteiten (gesprek, geen gehoor, ongelegen). Gesprek = daadwerkelijke gesprekken. Unieke leads = het aantal verschillende leads waarmee gesproken is (dezelfde lead die 2× gebeld is telt hier één keer). Afspraken = het aantal afspraken dat in deze periode is GEBOEKT uit het belwerk, toegeschreven aan de makelaar die &lsquo;m boekte (de laatste beller op of vóór de boekdatum). Elke afspraak telt één keer en blijft bij de periode waarin hij geboekt is; een latere belronde op dezelfde lead levert geen nieuwe telling op. Gesprek &#8594; afspraak % = Afspraken &#247; Unieke leads (closingkracht: van de leads die je sprak). Gebeld &#8594; afspraak % = Afspraken &#247; Gebeld (totale belproductiviteit: afspraken per belpoging, bereikbaarheid inbegrepen). Gem. &times;/lead = Gebeld &#247; het aantal unieke leads dat gebeld is (dus hoe vaak een lead gemiddeld gebeld wordt; let op: dit deelt door unieke GEBELDE leads, niet door de unieke gesproken leads uit de kolom ernaast). Kies hierboven een park om alle belcijfers en analyses op dat park te scopen.</span></span>
     </div>
     <div id="belParkTabs" class="tabs hidden" style="margin-bottom:14px"></div>
     <div id="belTotaalSec" style="margin-bottom:22px">
@@ -4694,6 +4694,11 @@ async function renderBellen(){
   // totaal belletjes op het gekozen park (ALLE belactiviteiten, ook die zonder gekoppelde makelaar).
   // De makelaar-tabel hieronder telt per makelaar en laat niet-toegewezen belletjes vallen; bij o.a.
   // Greenerwold hangt een deel van de belletjes aan geen enkele makelaar. Alleen eigenaars zien dit.
+  // gemiddeld aantal belpogingen per UNIEK GEBELDE lead (aparte RPC; call_overview ongemoeid)
+  const avgRows = await rpc("call_avg_per_lead", { p_from:r.p_from, p_to:r.p_to, p_park_id:BELPARK, p_agent_id:eigenAgent }) || [];
+  const avgMap = {}; let avgTot = null;
+  avgRows.forEach(x=>{ if(x.agent==="__TOTAAL__") avgTot = x; else avgMap[x.agent] = x; });
+  const fmtGem = x => (x!=null) ? Number(x).toLocaleString("nl-NL",{minimumFractionDigits:2,maximumFractionDigits:2}) : "—";
   const isOwnerView = v.role === "owner";
   if(isOwnerView){
     const t = (await rpc("call_park_totals", { p_from:r.p_from, p_to:r.p_to, p_park_id:BELPARK }))?.[0] || {};
@@ -4703,7 +4708,8 @@ async function renderBellen(){
       metric("Belletjes (totaal)", n(t.gebeld)) +
       metric("Gesprekken", n(t.gesprek)) +
       metric("Geen gehoor", n(t.ggh)) +
-      metric("Unieke leads gesproken", n(t.unieke_leads));
+      metric("Unieke leads gesproken", n(t.unieke_leads)) +
+      metric("Gem. keer gebeld per lead", avgTot ? fmtGem(avgTot.gem) : "—");
     const zm = Number(t.zonder_makelaar)||0;
     $("belTotaalNote").innerHTML = `Totaal over ${esc(parkLbl)} in de gekozen periode, inclusief belletjes die niet aan een makelaar gekoppeld zijn. `
       + (zm>0
@@ -4719,20 +4725,22 @@ async function renderBellen(){
   calls.sort((a,b)=> ((Number(b.gesprek_naar_afspraak_pct)||-1) - (Number(a.gesprek_naar_afspraak_pct)||-1)));
   const agentIdOpNaam = n => (AGENTS.find(a=>a.name===n)||{}).id;
   $("callTable").innerHTML =
-    `<thead><tr><th>Makelaar</th><th>Gebeld</th><th>Gesprek</th><th>Unieke leads</th><th>Afspraken</th><th>% gesprek van gebeld</th><th>Gesprek &#8594; afspraak %</th><th>Gebeld &#8594; afspraak %</th></tr></thead>
+    `<thead><tr><th>Makelaar</th><th>Gebeld</th><th>Gesprek</th><th>Unieke leads</th><th>Gem. &times;/lead</th><th>Afspraken</th><th>% gesprek van gebeld</th><th>Gesprek &#8594; afspraak %</th><th>Gebeld &#8594; afspraak %</th></tr></thead>
      <tbody>${calls.map(c=>{
        const conv = Number(c.unieke_leads)>0 ? (Number(c.afspraken)/Number(c.unieke_leads)*100).toFixed(2) : null;
        const convGebeld = Number(c.gebeld)>0 ? (Number(c.afspraken)/Number(c.gebeld)*100).toFixed(2) : null;
        const aid = agentIdOpNaam(c.agent);
+       const gm = avgMap[c.agent];
+       const gemCel = gm && gm.gem!=null ? fmtGem(gm.gem) : "—";
        const afsprCel = Number(c.afspraken)>0 && aid!=null
          ? `<span class="bel-afsp-link" data-agent="${aid}" data-naam="${escAttr(c.agent)}" style="cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px" title="Bekijk de afspraken die deze makelaar in deze periode boekte">${c.afspraken}</span>`
          : c.afspraken;
        return `<tr><td style="text-align:left">${esc(c.agent)}</td><td>${c.gebeld}</td><td>${c.gesprek}</td>
-         <td>${c.unieke_leads}</td><td>${afsprCel}</td>
+         <td>${c.unieke_leads}</td><td>${gemCel}</td><td>${afsprCel}</td>
          <td>${c.gebeld>0 ? (c.gesprek/c.gebeld*100).toFixed(2)+"%" : "—"}</td>
          <td>${conv!=null ? conv+"%" : "—"}</td>
          <td>${convGebeld!=null ? convGebeld+"%" : "—"}</td></tr>`; }).join("")
-       || `<tr><td colspan="8" style="color:var(--muted);padding:14px">Nog geen belactiviteiten gelogd.</td></tr>`}</tbody>`;
+       || `<tr><td colspan="9" style="color:var(--muted);padding:14px">Nog geen belactiviteiten gelogd.</td></tr>`}</tbody>`;
 
   // belactiviteit per uur (heatmap), belcurve, conversie en cut-off zijn eigenaar-analyses:
   // makelaars zien alleen hun eigen belcijfers + de opvolglijst.
