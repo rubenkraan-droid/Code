@@ -854,6 +854,23 @@
     </div>
 
 
+    <div id="belOpvolgSec" class="hidden">
+      <div class="sec">Opvolg-overzicht <span id="belOpvolgPeriode" style="font-weight:400;text-transform:none;color:var(--muted)"></span>
+        <span class="info" tabindex="0">i<span class="tip">Telt op lead-<b>instroom</b>: alle leads die in de gekozen periode zijn binnengekomen (op dit park), niet op beldatum zoals de belcijfers-tabel hierboven. Verloren leads tellen niet mee (een verloren lead bel je niet opnieuw). "Gebeld" en de opvolging kijken alleen naar belletjes van makelaars &mdash; die van setters (Bardo) tellen hier niet mee. De funnel: van de open leads, hoeveel zijn er minstens 1&times; gebeld, hoeveel kregen een echte 2e belpoging (alleen leads die bij de 1e keer niemand aan de lijn hadden) en hoeveel een 3e. De uitsplitsing verdeelt alle open leads in vier groepen. "Geen gehoor, nooit terug" is het gat: 1&times; gebeld, niemand bereikt, daarna nooit meer gebeld. Opvolg-% per makelaar = van de leads waar die makelaar als eerste belde en niemand bereikte, hoeveel zijn er nog een keer gebeld.</span></span>
+      </div>
+      <div class="chartbox" style="margin-bottom:14px">
+        <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px">Funnel (open leads)</div>
+        <div id="belOpvolgFunnel" class="cards"></div>
+      </div>
+      <div class="chartbox" style="margin-bottom:14px">
+        <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px">Waar staan de open leads nu</div>
+        <div id="belOpvolgBreak" class="cards"></div>
+      </div>
+      <div class="panel" style="overflow-x:auto;margin-bottom:26px"><table id="belOpvolgTable"></table></div>
+      <p id="belOpvolgNote" class="foot" style="margin:-14px 0 26px"></p>
+    </div>
+
+
     <div id="belUurSec" class="hidden">
       <div class="sec">Belactiviteit per uur <span id="belUurPeriode" style="font-weight:400;text-transform:none;color:var(--muted)"></span>
         <span class="info" tabindex="0">i<span class="tip">Aantal belletjes per makelaar per uur (lokale tijd, 9:00–21:00) in de gekozen periode. Zet de periode op "Vandaag" voor het overzicht van vandaag. Belletjes buiten 9–21 staan onder "overig". Donkerder = meer belletjes.</span></span>
@@ -4553,6 +4570,44 @@ function berekenCutoff(){
 }
 ["coClosing","coMarge","coKost","coBelUur","coUurtarief"].forEach(id=>$(id).addEventListener("input", berekenCutoff));
 $("coOppAuto").addEventListener("change", berekenCutoff);
+// opvolg-overzicht: cohort op lead-INSTROOM (niet beldatum). Funnel + uitsplitsing + opvolg-% per makelaar.
+async function renderBelOpvolg(r){
+  $("belOpvolgPeriode").textContent = "· " + ($("fPeriod").selectedOptions[0]?.textContent || "");
+  const f = (await rpc("call_cohort_funnel", { p_from:r.p_from, p_to:r.p_to, p_park_id:BELPARK }))?.[0] || {};
+  const n  = x => (Number(x)||0).toLocaleString("nl-NL");
+  const pct = (a,b) => Number(b)>0 ? Math.round(Number(a)/Number(b)*100)+"%" : "—";
+  const open = Number(f.leads_open)||0;
+  const sub = t => `<div class="sub" style="font-size:11px;color:var(--muted);margin-top:3px">${t}</div>`;
+  // funnel: open leads -> min 1x gebeld -> echte 2e belpoging -> 3e
+  $("belOpvolgFunnel").innerHTML =
+    metric("Open leads binnen", n(f.leads_open), sub((Number(f.leads_lost)||0)>0 ? n(f.leads_lost)+" verloren niet meegeteld" : "in de gekozen periode")) +
+    metric("Minstens 1× gebeld", n(f.open_min1), sub(pct(f.open_min1, open)+" van open")) +
+    metric("Echte 2e belpoging", n(f.open_nagebeld), sub("van wie 1e keer niemand bereikte")) +
+    metric("3e belpoging", n(f.open_derde), sub("1e én 2e keer niemand bereikt"));
+  // uitsplitsing van de open leads in vier groepen
+  const gap = Number(f.open_ggh1)||0;
+  $("belOpvolgBreak").innerHTML =
+    metric("Opgenomen bij 1e", n(f.open_opgenomen1), sub(pct(f.open_opgenomen1, open)+" · in één keer raak")) +
+    metric("Nagebeld", n(f.open_nagebeld), sub(pct(f.open_nagebeld, open)+" · netjes opgevolgd")) +
+    metric("Geen gehoor, nooit terug", n(f.open_ggh1), sub(pct(gap, open)+" · dit is het gat")) +
+    metric("Nog nooit gebeld", n(f.open_nooit), sub(pct(f.open_nooit, open)+" · door een makelaar"));
+  // opvolg-% per makelaar
+  const rows = await rpc("call_cohort_agent", { p_from:r.p_from, p_to:r.p_to, p_park_id:BELPARK }) || [];
+  const tot = rows.find(x=>x.agent==="__TOTAAL__");
+  const perM = rows.filter(x=>x.agent!=="__TOTAAL__")
+    .sort((a,b)=> (Number(b.opvolg_pct)||-1) - (Number(a.opvolg_pct)||-1));
+  const rij = c => `<tr><td style="text-align:left">${esc(c.agent)}</td><td>${n(c.leads)}</td>
+      <td>${n(c.needs)}</td><td>${n(c.nagebeld)}</td>
+      <td>${c.opvolg_pct!=null ? Number(c.opvolg_pct)+"%" : "—"}</td></tr>`;
+  $("belOpvolgTable").innerHTML =
+    `<thead><tr><th>Makelaar</th><th>Leads (1e beller)</th><th>Moest opvolgen</th><th>Nagebeld</th><th>Opvolg-%</th></tr></thead>
+     <tbody>${perM.map(rij).join("")
+       || `<tr><td colspan="5" style="color:var(--muted);padding:14px">Nog geen makelaar-belletjes in deze periode.</td></tr>`}
+       ${tot && Number(tot.leads)>0 ? `<tr style="font-weight:600;border-top:2px solid var(--line-strong)">`
+         + `<td style="text-align:left">Totaal</td><td>${n(tot.leads)}</td><td>${n(tot.needs)}</td>`
+         + `<td>${n(tot.nagebeld)}</td><td>${tot.opvolg_pct!=null?Number(tot.opvolg_pct)+"%":"—"}</td></tr>` : ""}</tbody>`;
+  $("belOpvolgNote").innerHTML = `"Leads (1e beller)" = open leads waar deze makelaar als eerste belde. "Moest opvolgen" = daarvan de leads waar bij de 1e keer niemand bereikt werd. "Nagebeld" = daarvan hoeveel er nog een keer gebeld zijn. Dit telt op lead-instroom in de periode, los van de belcijfers-tabel bovenaan (die telt op beldatum).`;
+}
 // heatmap: aantal belletjes per makelaar per uur (9-21) in de gekozen periode
 async function renderBelUur(r, agentId){
   const rows = await rpc("call_hours_by_agent", { p_from:r.p_from, p_to:r.p_to, p_park_id:BELPARK, p_agent_id:agentId }) || [];
@@ -4646,6 +4701,7 @@ async function renderBellen(){
   const isOwner = v.role === "owner";
   $("belUurSec").classList.toggle("hidden", !isOwner);
   $("belCutoffSec").classList.toggle("hidden", !isOwner);
+  $("belOpvolgSec").classList.toggle("hidden", !isOwner);
   if(!isOwner){
     // makelaar: standaard eigen opvolgcontacten, met filter naar alle
     $("opvolgFilter").classList.remove("hidden");
@@ -4653,6 +4709,9 @@ async function renderBellen(){
     await renderOpvolgScoped();
     return;
   }
+  // opvolg-overzicht (cohort op lead-instroom) — eigenaar-overzicht
+  await renderBelOpvolg(r);
+
   // heatmap per uur — alle makelaars naast elkaar (eigenaar-overzicht)
   $("belUurPeriode").textContent = "· " + ($("fPeriod").selectedOptions[0]?.textContent || "");
   await renderBelUur(r, null);
